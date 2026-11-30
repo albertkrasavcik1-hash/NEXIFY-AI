@@ -1,4 +1,5 @@
 
+
 {
   "expo": {
     "name": "VELORA AI",
@@ -7,6 +8,22 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "icon": "./assets/file_00000000145c82108b11f3d330503c16.png",
+    "plugins": [
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "VELORA AI использует микрофон для голосового ввода.",
+          "speechRecognitionPermission": "VELORA AI распознаёт русскую и английскую речь."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "VELORA AI использует фотографии для анализа.",
+          "cameraPermission": "VELORA AI использует камеру для создания фотографий."
+        }
+      ]
+    ],
     "android": {
       "package": "com.nexify.ai",
       "versionCode": 2,
@@ -18,4 +35,3 @@
     }
   }
 }
-
