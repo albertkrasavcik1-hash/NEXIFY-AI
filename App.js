@@ -1,9 +1,17 @@
+
 import React, { useState, useRef } from 'react';
 import {
   View, Text, TextInput, ScrollView, Pressable,
   StyleSheet, StatusBar, KeyboardAvoidingView,
-  Platform, ActivityIndicator
+  Platform, ActivityIndicator, Image, Alert
 } from 'react-native';
+
+import * as ImagePicker from 'expo-image-picker';
+
+import {
+  ExpoSpeechRecognitionModule,
+  useSpeechRecognitionEvent
+} from 'expo-speech-recognition';
 
 import { sendToAI } from './src/api';
 
@@ -174,7 +182,16 @@ function ChatScreen({
   setMessage,
   sendMessage,
   loading,
-  setTab
+  setTab,
+  selectedImage,
+  removeImage,
+  pickImage,
+  takePhoto,
+  startVoice,
+  stopVoice,
+  recognizing,
+  voiceLanguage,
+  setVoiceLanguage
 }) {
   const scrollRef = useRef(null);
 
@@ -230,6 +247,13 @@ function ChatScreen({
               item.user ? s.userBubble : s.aiBubble
             ]}
           >
+            {item.image && (
+              <Image
+                source={{ uri: item.image }}
+                style={s.messageImage}
+                resizeMode="cover"
+              />
+            )}
             <Text style={s.bubbleText}>{item.text}</Text>
           </View>
         ))}
@@ -243,24 +267,99 @@ function ChatScreen({
       </ScrollView>
 
       <View style={s.composer}>
-        <TextInput
-          style={s.input}
-          value={message}
-          onChangeText={setMessage}
-          placeholder="Написать сообщение..."
-          placeholderTextColor={C.muted}
-          multiline
-          maxLength={3000}
-          blurOnSubmit={false}
-        />
+        {selectedImage && (
+          <View style={s.previewContainer}>
+            <Image
+              source={{ uri: selectedImage.uri }}
+              style={s.previewImage}
+            />
+            <Pressable
+              style={s.removeImage}
+              onPress={removeImage}
+            >
+              <Text style={s.removeImageText}>×</Text>
+            </Pressable>
+          </View>
+        )}
 
-        <Pressable
-          style={s.send}
-          onPress={sendMessage}
-          disabled={loading}
-        >
-          <Text style={s.sendText}>↑</Text>
-        </Pressable>
+        <View style={s.composerTools}>
+          <Pressable
+            style={s.toolButton}
+            onPress={pickImage}
+            disabled={loading}
+          >
+            <Text style={s.toolIcon}>▧</Text>
+          </Pressable>
+
+          <Pressable
+            style={s.toolButton}
+            onPress={takePhoto}
+            disabled={loading}
+          >
+            <Text style={s.toolIcon}>◎</Text>
+          </Pressable>
+
+          <Pressable
+            style={[
+              s.languageButton,
+              voiceLanguage === 'ru-RU' && s.languageActive
+            ]}
+            onPress={() =>
+              setVoiceLanguage(
+                voiceLanguage === 'ru-RU' ? 'en-US' : 'ru-RU'
+              )
+            }
+          >
+            <Text style={s.languageText}>
+              {voiceLanguage === 'ru-RU' ? 'RU' : 'EN'}
+            </Text>
+          </Pressable>
+
+          <View style={{ flex: 1 }} />
+
+          <Pressable
+            style={[
+              s.micButton,
+              recognizing && s.micActive
+            ]}
+            onPress={recognizing ? stopVoice : startVoice}
+            disabled={loading}
+          >
+            <Text style={s.micText}>
+              {recognizing ? '■' : '🎙'}
+            </Text>
+          </Pressable>
+        </View>
+
+        {recognizing && (
+          <Text style={s.recordingText}>
+            Идёт распознавание речи...
+          </Text>
+        )}
+
+        <View style={s.inputRow}>
+          <TextInput
+            style={s.input}
+            value={message}
+            onChangeText={setMessage}
+            placeholder="Написать сообщение..."
+            placeholderTextColor={C.muted}
+            multiline
+            maxLength={3000}
+            blurOnSubmit={false}
+          />
+
+          <Pressable
+            style={[
+              s.send,
+              loading && { opacity: 0.5 }
+            ]}
+            onPress={sendMessage}
+            disabled={loading}
+          >
+            <Text style={s.sendText}>↑</Text>
+          </Pressable>
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
@@ -383,8 +482,144 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
 
+  const [selectedImage, setSelectedImage] = useState(null);
+  const [recognizing, setRecognizing] = useState(false);
+  const [voiceLanguage, setVoiceLanguage] = useState('ru-RU');
+
+  useSpeechRecognitionEvent('start', () => {
+    setRecognizing(true);
+  });
+
+  useSpeechRecognitionEvent('end', () => {
+    setRecognizing(false);
+  });
+
+  useSpeechRecognitionEvent('result', (event) => {
+    const transcript = event.results?.[0]?.transcript;
+
+    if (transcript) {
+      setMessage(transcript);
+    }
+  });
+
+  useSpeechRecognitionEvent('error', (event) => {
+    setRecognizing(false);
+
+    if (event.error !== 'aborted') {
+      Alert.alert(
+        'Голосовой ввод',
+        'Не удалось распознать речь. Проверь разрешение микрофона и подключение.'
+      );
+    }
+  });
+
+  const startVoice = async () => {
+    try {
+      const permission =
+        await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+
+      if (!permission.granted) {
+        Alert.alert(
+          'Нет доступа к микрофону',
+          'Разреши VELORA AI использовать микрофон в настройках телефона.'
+        );
+        return;
+      }
+
+      if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
+        Alert.alert(
+          'Распознавание недоступно',
+          'На устройстве не найдена служба распознавания речи.'
+        );
+        return;
+      }
+
+      ExpoSpeechRecognitionModule.start({
+        lang: voiceLanguage,
+        interimResults: true,
+        continuous: false,
+        maxAlternatives: 1
+      });
+    } catch (error) {
+      Alert.alert('Ошибка', 'Не удалось запустить голосовой ввод.');
+    }
+  };
+
+  const stopVoice = () => {
+    try {
+      ExpoSpeechRecognitionModule.stop();
+    } catch (error) {
+      setRecognizing(false);
+    }
+  };
+
+  const pickImage = async () => {
+    try {
+      const permission =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!permission.granted) {
+        Alert.alert(
+          'Нет доступа',
+          'Разреши доступ к фотографиям.'
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.8
+      });
+
+      if (!result.canceled && result.assets?.length) {
+        setSelectedImage(result.assets[0]);
+      }
+    } catch (error) {
+      Alert.alert('Ошибка', 'Не удалось открыть галерею.');
+    }
+  };
+
+  const takePhoto = async () => {
+    try {
+      const permission =
+        await ImagePicker.requestCameraPermissionsAsync();
+
+      if (!permission.granted) {
+        Alert.alert(
+          'Нет доступа',
+          'Разреши VELORA AI использовать камеру.'
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        quality: 0.8
+      });
+
+      if (!result.canceled && result.assets?.length) {
+        setSelectedImage(result.assets[0]);
+      }
+    } catch (error) {
+      Alert.alert('Ошибка', 'Не удалось открыть камеру.');
+    }
+  };
+
+  const removeImage = () => {
+    setSelectedImage(null);
+  };
+
   const sendMessage = async () => {
     const value = message.trim();
+
+    if (selectedImage) {
+      Alert.alert(
+        'Фото выбрано',
+        'Предпросмотр фото работает. Отправку изображений на анализ Gemini подключим после обновления API-сервера.'
+      );
+      return;
+    }
 
     if (!value || loading) return;
 
@@ -410,7 +645,9 @@ export default function App() {
           ? result
           : result.reply || result.response || result.message;
 
-      if (!answer) throw new Error('Пустой ответ');
+      if (!answer) {
+        throw new Error('Пустой ответ');
+      }
 
       setMessages(old => [
         ...old,
@@ -449,6 +686,15 @@ export default function App() {
           sendMessage={sendMessage}
           loading={loading}
           setTab={setTab}
+          selectedImage={selectedImage}
+          removeImage={removeImage}
+          pickImage={pickImage}
+          takePhoto={takePhoto}
+          startVoice={startVoice}
+          stopVoice={stopVoice}
+          recognizing={recognizing}
+          voiceLanguage={voiceLanguage}
+          setVoiceLanguage={setVoiceLanguage}
         />
       )}
 
@@ -870,13 +1116,95 @@ const s = StyleSheet.create({
     lineHeight: 22
   },
 
+  messageImage: {
+    width: 190,
+    height: 160,
+    borderRadius: 12,
+    marginBottom: 8
+  },
+
   composer: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    padding: 11,
+    padding: 10,
     borderTopWidth: 1,
     borderColor: C.border,
     backgroundColor: '#071713'
+  },
+
+  composerTools: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 9,
+    gap: 8
+  },
+
+  toolButton: {
+    width: 39,
+    height: 39,
+    borderRadius: 13,
+    backgroundColor: C.card,
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+
+  toolIcon: {
+    fontSize: 23,
+    color: C.aqua
+  },
+
+  languageButton: {
+    paddingHorizontal: 13,
+    height: 35,
+    borderRadius: 12,
+    backgroundColor: C.card,
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+
+  languageActive: {
+    borderColor: C.green
+  },
+
+  languageText: {
+    color: C.green,
+    fontSize: 12,
+    fontWeight: '700'
+  },
+
+  micButton: {
+    width: 39,
+    height: 39,
+    borderRadius: 13,
+    backgroundColor: '#174638',
+    borderWidth: 1,
+    borderColor: C.green,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+
+  micActive: {
+    backgroundColor: '#8B302F',
+    borderColor: '#E58B82'
+  },
+
+  micText: {
+    color: C.white,
+    fontSize: 18
+  },
+
+  recordingText: {
+    color: C.green,
+    fontSize: 12,
+    marginBottom: 7,
+    marginLeft: 4
+  },
+
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end'
   },
 
   input: {
@@ -909,6 +1237,37 @@ const s = StyleSheet.create({
     fontSize: 25,
     color: C.white,
     fontWeight: '500'
+  },
+
+  previewContainer: {
+    alignSelf: 'flex-start',
+    marginBottom: 10
+  },
+
+  previewImage: {
+    width: 82,
+    height: 82,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.green
+  },
+
+  removeImage: {
+    position: 'absolute',
+    right: -7,
+    top: -7,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#A33B3B',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+
+  removeImageText: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    lineHeight: 22
   },
 
   empty: {
