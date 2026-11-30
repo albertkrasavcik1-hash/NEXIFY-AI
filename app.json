@@ -6,14 +6,16 @@
     "version": "1.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/file_00000000145c82108b11f3d330503c16.png",
     "android": {
       "package": "com.nexify.ai",
       "versionCode": 2,
+      "userInterfaceStyle": "dark",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
+        "foregroundImage": "./assets/file_00000000145c82108b11f3d330503c16.png",
         "backgroundColor": "#06140D"
       }
     }
   }
 }
+
